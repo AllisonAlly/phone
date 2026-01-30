@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>木铎：恋与因果 (完美运行版)</title>
+    <style>
+        /* --- 0. 基础重置 --- */
+        :root {
+            --bg: #000000; --text: #d1d1d1; --gold: #d4af37; --red: #8b0000;
+            --panel: rgba(15, 15, 15, 0.95);
+            --font: "Songti SC", "STSong", "SimSun", serif;
+            --font-eng: "Georgia", serif;
+        }
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        body { 
+            margin: 0; padding: 0; background: var(--bg); color: var(--text); 
+            font-family: var(--font); height: 100vh; height: 100dvh; 
+            overflow: hidden; display: flex; flex-direction: column; 
+        }
+
+        /* --- 1. 城市选择层 (修复核心：层级最高) --- */
+        #city-layer {
+            position: fixed; inset: 0; 
+            z-index: 99999; /* 确保层级最高 */
+            background: #050505;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            transition: opacity 0.6s ease;
+            pointer-events: auto; /* 确保可点击 */
+        }
+        
+        .city-title { font-size: 28px; color: #fff; letter-spacing: 5px; margin-bottom: 40px; font-weight: bold; text-align: center; }
+        
+        .city-grid { 
+            display: grid; grid-template-columns: 1fr 1fr; gap: 15px; 
+            width: 80%; max-width: 400px;
+        }
+        
+        .city-btn {
+            padding: 15px 0; border: 1px solid #333; color: #888; text-align: center;
+            font-size: 16px; background: #111; border-radius: 4px;
+            cursor: pointer; transition: 0.1s;
+        }
+        /* 触摸反馈：按下变金 */
+        .city-btn:active { background: var(--gold); color: #000; border-color: var(--gold); transform: scale(0.95); }
+
+        /* --- 2. 音乐开关 --- */
+        #music-toggle {
+            position: fixed; top: 15px; right: 60px; z-index: 5000;
+            width: 35px; height: 35px; border: 1px solid var(--gold); border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 14px; color: var(--gold); background: rgba(0,0,0,0.6);
+            display: none; /* 开始后显示 */
+        }
+
+        /* --- 3. 导航与抽屉 --- */
+        #mobile-nav {
+            position: fixed; top: 0; left: 0; right: 0; height: 50px;
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 0 20px; z-index: 4000; pointer-events: none; /* 让中间透传 */
+        }
+        .nav-btn { pointer-events: auto; font-size: 26px; color: var(--gold); padding: 10px; }
+
+        .drawer {
+            position: fixed; top: 0; bottom: 0; width: 80%; max-width: 280px;
+            background: var(--panel-bg); z-index: 5000;
+            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            padding: 70px 20px; overflow-y: auto; border-right: 1px solid #333;
+        }
+        #sidebar { left: 0; transform: translateX(-100%); }
+        #hud { right: 0; transform: translateX(100%); border-left: 1px solid #333; }
+        .drawer.open { transform: translateX(0); }
+        
+        #backdrop { 
+            position: fixed; inset: 0; background: rgba(0,0,0,0.8); z-index: 4500; 
+            opacity: 0; pointer-events: none; transition: 0.3s; 
+        }
+        #backdrop.active { opacity: 1; pointer-events: auto; }
+
+        /* --- 4. 舞台内容 --- */
+        #stage { flex: 1; width: 100%; overflow-y: auto; scroll-behavior: smooth; position: relative; }
+        .bg-img { 
+            position: fixed; inset: 0; z-index: -1; 
+            background-size: cover; background-position: center; 
+            filter: brightness(0.25) grayscale(0.3); transition: 1s; 
+        }
+        
+        .page-content { 
+            padding: 80px 30px 150px 30px; 
+            max-width: 600px; margin: 0 auto; 
+            animation: fadeIn 0.8s; 
+        }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+        .chapter-title { font-size: 32px; color: #fff; margin-bottom: 30px; font-weight: bold; }
+        .story-text { font-size: 18px; line-height: 1.8; color: #ddd; text-align: justify; }
+        
+        .choices-box { margin-top: 40px; display: flex; flex-direction: column; gap: 15px; }
+        .choice-card { 
+            padding: 18px; border: 1px solid #444; background: rgba(0,0,0,0.7); 
+            border-radius: 6px; transition: 0.1s; 
+        }
+        .choice-card:active { background: rgba(212,175,55,0.2); border-color: var(--gold); }
+        .target-tag { font-size: 10px; background: #333; color: #ccc; padding: 2px 6px; border-radius: 4px; display: inline-block; margin-bottom: 5px;}
+        
+        /* 侧边栏样式 */
+        .chapter-nav { padding: 15px; border-bottom: 1px solid #222; color: #777; font-size: 14px; }
+        .chapter-nav.active { color: var(--gold); font-weight: bold; }
+        
+        /* HUD 样式 */
+        .hud-row { margin-bottom: 15px; display: flex; align-items: center; justify-content: space-between; }
+        .hud-bar-bg { flex: 1; height: 4px; background: #333; margin: 0 10px; }
+        .hud-bar-fill { height: 100%; width: 0%; background: var(--gold); transition: 0.5s; }
+        .fill-jiang { background: #8b0000; } .fill-lin { background: #eee; } .fill-tian { background: #1e90ff; } .fill-huang { background: #daa520; }
+
+        /* 塔罗结算 */
+        #tarot-screen { position: fixed; inset: 0; z-index: 6000; background: #000; display: none; flex-direction: column; align-items: center; justify-content: center; }
+        .card-wrap { width: 260px; height: 440px; perspective: 1000px; margin-bottom: 30px; }
+        .card-inner { width: 100%; height: 100%; position: relative; transform-style: preserve-3d; transition: transform 1s; }
+        .card-inner.flipped { transform: rotateY(180deg); }
+        .card-face { position: absolute; inset: 0; backface-visibility: hidden; border: 2px solid var(--gold); border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #111; }
+        .card-back { background: repeating-linear-gradient(45deg, #111, #111 10px, #222 10px, #222 20px); }
+        .card-front { transform: rotateY(180deg); background: #050505; }
+        #res-quote { padding: 20px; text-align: center; color: #ccc; font-style: italic; font-size: 14px; }
+
+    </style>
+</head>
+<body>
+
+<div id="city-layer">
+    <div style="font-size:12px; color:var(--gold); margin-bottom:10px;">PROJECT MUDU</div>
+    <div class="city-title">2026 · 锚定点</div>
+    <div class="city-grid">
+        <div class="city-btn" onclick="startGame('Beijing')">北京</div>
+        <div class="city-btn" onclick="startGame('Nanjing')">南京</div>
+        <div class="city-btn" onclick="startGame('London')">伦敦</div>
+        <div class="city-btn" onclick="startGame('Sydney')">悉尼</div>
+        <div class="city-btn" onclick="startGame('Singapore')">新加坡</div>
+        <div class="city-btn" onclick="startGame('HongKong')">香港</div>
+    </div>
+</div>
+
+<div id="music-toggle" onclick="toggleMusic()">♫</div>
+
+<div id="mobile-nav">
+    <div class="nav-btn" onclick="openDrawer('sidebar')">☰</div>
+    <div class="nav-btn" onclick="openDrawer('hud')">❖</div>
+</div>
+<div id="backdrop" onclick="closeDrawers()"></div>
+
+<div id="sidebar" class="drawer">
+    <div style="text-align:center; color:#fff; margin-bottom:20px;">章节目录</div>
+    <div id="sidebar-list"></div>
+</div>
+
+<div id="hud" class="drawer">
+    <div style="text-align:center; color:#fff; margin-bottom:20px;">红尘羁绊</div>
+    
+    <div class="hud-row">
+        <span style="font-size:12px; width:50px;">江屈骞</span>
+        <div class="hud-bar-bg"><div class="hud-bar-fill fill-jiang" id="bar-jiang"></div></div>
+        <span style="font-size:12px; width:20px;" id="val-jiang">0</span>
+    </div>
+    <div class="hud-row">
+        <span style="font-size:12px; width:50px;">林宇轩</span>
+        <div class="hud-bar-bg"><div class="hud-bar-fill fill-lin" id="bar-lin"></div></div>
+        <span style="font-size:12px; width:20px;" id="val-lin">0</span>
+    </div>
+    <div class="hud-row">
+        <span style="font-size:12px; width:50px;">田丽媛</span>
+        <div class="hud-bar-bg"><div class="hud-bar-fill fill-tian" id="bar-tian"></div></div>
+        <span style="font-size:12px; width:20px;" id="val-tian">0</span>
+    </div>
+    <div class="hud-row">
+        <span style="font-size:12px; width:50px;">黄熙雅</span>
+        <div class="hud-bar-bg"><div class="hud-bar-fill fill-huang" id="bar-huang"></div></div>
+        <span style="font-size:12px; width:20px;" id="val-huang">0</span>
+    </div>
+    
+    <div style="margin-top:30px; text-align:center; font-size:12px; color:#666;">
+        当前: <span id="loc-display" style="color:var(--gold)">...</span>
+    </div>
+</div>
+
+<div id="stage">
+    <div class="bg-img" id="bg-layer"></div>
+    <div id="content-stage"></div>
+</div>
+
+<div id="tarot-screen">
+    <div class="card-wrap" onclick="flipCard()">
+        <div class="card-inner" id="card-inner">
+            <div class="card-face card-back">
+                <div style="font-size:40px; color:var(--gold);">★</div>
+            </div>
+            <div class="card-face card-front">
+                <div style="font-size:60px; margin-bottom:10px;" id="card-icon"></div>
+                <div style="font-size:20px; color:var(--gold); font-family:'Georgia';" id="card-name"></div>
+                <div style="font-size:12px; color:#888; margin-top:5px;" id="card-sub"></div>
+            </div>
+        </div>
+    </div>
+    <div id="res-quote"></div>
+    <div style="margin-top:20px; padding:10px 30px; border:1px solid #444; color:#666; font-size:12px;" onclick="location.reload()">RESTART</div>
+</div>
+
+<script>
+    /* --- 1. 资源与配置 --- */
+    const bgs = {
+        dorm: "https://images.unsplash.com/photo-1555854811-822477d105c9?auto=format&fit=crop&w=800&q=80",
+        park: "https://images.unsplash.com/photo-1508193638397-1c4234db14d8?auto=format&fit=crop&w=800&q=80",
+        dark: "https://images.unsplash.com/photo-1516031190212-dae332357ffe?auto=format&fit=crop&w=800&q=80",
+        gate: "https://images.unsplash.com/photo-1485627698386-462a80e88f39?auto=format&fit=crop&w=800&q=80",
+        canteen: "https://images.unsplash.com/photo-1588675646184-f5b0b0b0b2de?auto=format&fit=crop&w=800&q=80",
+        rain: "https://images.unsplash.com/photo-1515694346937-94d85e41e6f0?auto=format&fit=crop&w=800&q=80",
+        hotpot: "https://images.unsplash.com/photo-1563245372-f21724e3856d?auto=format&fit=crop&w=800&q=80",
+        sunset: "https://images.unsplash.com/photo-1470252649378-9c29740c9fa8?auto=format&fit=crop&w=800&q=80",
+        chat: "https://images.unsplash.com/photo-1611162617474-5b21e879e113?auto=format&fit=crop&w=800&q=80",
+        city: "https://images.unsplash.com/photo-1477959858617-67f85cf4f1df?auto=format&fit=crop&w=800&q=80"
+    };
+
+    const music = {
+        calm: "https://upload.wikimedia.org/wikipedia/commons/3/34/Erik_Satie_-_Gymnop%C3%A9die_No._1.ogg",
+        tension: "https://upload.wikimedia.org/wikipedia/commons/e/eb/Beethoven_Moonlight_1st_movement.ogg",
+        romance: "https://upload.wikimedia.org/wikipedia/commons/2/25/Debussy_-_Clair_de_lune_-_Simone_Renzi.ogg"
+    };
+
+    const endings = {
+        jiang: { name: "THE DEVIL", icon: "😈", sub: "共犯", quote: "在利益的深渊里，我们紧紧相拥。没有纯爱，只有绝对的同盟。" },
+        lin: { name: "THE MOON", icon: "🌙", sub: "缪斯", quote: "你救赎了他的艺术，他把所有的日落都献给了你。" },
+        tian: { name: "JUSTICE", icon: "⚖️", sub: "合伙人", quote: "不需要情爱。我们是两台咬合精密的机器，碾压一切。" },
+        huang: { name: "THE SUN", icon: "☀️", sub: "守护", quote: "去他的精英主义。在烟火气里，她温暖了你的余生。" },
+        solo: { name: "HERMIT", icon: "🏮", sub: "隐士", quote: "孤独是你的铠甲。你没有为任何人停留，你是自由的。" }
+    };
+
+    /* --- 2. 剧本数据 (无JS错误版) --- */
+    const chapters = [
+        { t: "卷一：乐乐茶", mood: "calm", bg: bgs.dorm, txt: "黄熙雅捏着小票问你：“江屈骞会喜欢吗？”<br>你知道江屈骞正和钟馥蔓在一起。", opts: [
+            { t: "安慰熙雅", tag: "暖", target: "huang", val: 10, next: 1 },
+            { t: "戳破真相", tag: "冷", target: "tian", val: 5, next: 1 },
+            { t: "帮他隐瞒", tag: "江", target: "jiang", val: 10, next: 1 },
+            { t: "无视看书", tag: "独", target: "none", val: 0, next: 1 }
+        ]},
+        { t: "卷二：曦园晨雾", mood: "calm", bg: bgs.park, txt: "江屈骞在曦园假装读诗，把给熙雅的面包塞给你。<br>“帮我带给她。”", opts: [
+            { t: "接过面包", tag: "看破", target: "jiang", val: 15, next: 2 },
+            { t: "拒绝转交", tag: "正直", target: "lin", val: 10, next: 2 },
+            { t: "让他自己送", tag: "护", target: "huang", val: 10, next: 2 },
+            { t: "戴耳机走过", tag: "独", target: "none", val: 0, next: 2 }
+        ]},
+        { t: "卷三：暗房红光", mood: "tension", bg: bgs.dark, txt: "林宇轩在洗背影照片。红色的灯光像血。<br>楼下豪车在等她。", opts: [
+            { t: "默默陪伴", tag: "暖", target: "lin", val: 20, next: 3 },
+            { t: "骂醒他", tag: "冷", target: "lin", val: 10, next: 3 },
+            { t: "嘲讽他", tag: "江", target: "jiang", val: 5, next: 3 },
+            { t: "转身离开", tag: "独", target: "none", val: 0, next: 3 }
+        ]},
+        { t: "卷四：隔离栏", mood: "tension", bg: bgs.gate, txt: "田丽媛隔着铁网处理前男友和江屈骞。<br>不远处的林宇轩像个弃犬。", opts: [
+            { t: "称赞手段高", tag: "田", target: "tian", val: 20, next: 4 },
+            { t: "给林送水", tag: "暖", target: "lin", val: 10, next: 4 },
+            { t: "拍给熙雅看", tag: "护", target: "huang", val: 10, next: 4 },
+            { t: "回宿舍", tag: "独", target: "none", val: 0, next: 4 }
+        ]},
+        { t: "卷五：食堂同盟", mood: "calm", bg: bgs.canteen, txt: "田丽媛被拒后火速与江屈骞结盟。<br>两人坐在二楼，像在商业谈判。", opts: [
+            { t: "申请加入", tag: "利", target: "tian", val: 15, next: 5 },
+            { t: "私下嘲笑江", tag: "江", target: "jiang", val: 10, next: 5 },
+            { t: "和熙雅吐槽", tag: "黄", target: "huang", val: 15, next: 5 },
+            { t: "低头吃饭", tag: "独", target: "none", val: 0, next: 5 }
+        ]},
+        { t: "卷六：档案袋", mood: "tension", bg: bgs.rain, txt: "暴雨。江屈骞的档案袋掉在缝隙里。<br>丢了它，他去不了广州。", opts: [
+            { t: "亲自交给他", tag: "恩", target: "jiang", val: 30, next: 6 },
+            { t: "拍给田看", tag: "田", target: "tian", val: 10, next: 6 },
+            { t: "踢进深处", tag: "黄", target: "huang", val: 10, next: 6 },
+            { t: "撑伞离开", tag: "独", target: "none", val: 0, next: 6 }
+        ]},
+        { t: "卷七：重庆视频", mood: "calm", bg: bgs.hotpot, txt: "黄熙雅在视频里大笑，骂江屈骞傻X。<br>她终于活过来了。", opts: [
+            { t: "夸她洒脱", tag: "暖", target: "huang", val: 20, next: 7 },
+            { t: "透露江近况", tag: "江", target: "jiang", val: 5, next: 7 },
+            { t: "聊聊搞钱", tag: "田", target: "tian", val: 5, next: 7 },
+            { t: "挂断开会", tag: "独", target: "none", val: 0, next: 7 }
+        ]},
+        { t: "卷八：清华日落", mood: "romance", bg: bgs.sunset, txt: "林宇轩发了日落，角落有陌生背影。<br>他似乎走出来了。", opts: [
+            { t: "点赞评论", tag: "暖", target: "lin", val: 20, next: 8 },
+            { t: "截图给田", tag: "田", target: "tian", val: 10, next: 8 },
+            { t: "滑过不看", tag: "江", target: "jiang", val: 5, next: 8 },
+            { t: "关朋友圈", tag: "独", target: "none", val: 0, next: 8 }
+        ]},
+        { t: "卷九：广州崩盘", mood: "tension", bg: bgs.chat, txt: "江田崩盘。江私信你：只有你懂我。<br>夜很深了。", opts: [
+            { t: "约出来喝一杯", tag: "江", target: "jiang", val: 20, next: 9 },
+            { t: "劝他认命", tag: "田", target: "tian", val: 10, next: 9 },
+            { t: "发给黄看", tag: "黄", target: "huang", val: 15, next: 9 },
+            { t: "拉黑", tag: "独", target: "none", val: 0, next: 9 }
+        ]},
+        { t: "卷十：最终抉择", mood: "romance", bg: bgs.city, txt: "正月初三。手机响了。<br>那是来自过去的召唤。", opts: [
+            { t: "接听江屈骞", tag: "江", target: "jiang", val: 50, next: 99 },
+            { t: "回复林宇轩", tag: "林", target: "lin", val: 50, next: 99 },
+            { t: "接受田丽媛", tag: "田", target: "tian", val: 50, next: 99 },
+            { t: "去接黄熙雅", tag: "黄", target: "huang", val: 50, next: 99 },
+            { t: "关机睡觉", tag: "独", target: "none", val: 0, next: 99 }
+        ]}
+    ];
+
+    /* --- 3. 游戏引擎 --- */
+    let aff = { jiang: 0, lin: 0, tian: 0, huang: 0 };
+    let bgm = new Audio();
+    let currentCity = "";
+
+    function startGame(city) {
+        currentCity = city;
+        document.getElementById('loc-display').innerText = city;
+        
+        // 关键修复：彻底隐藏选择层，防止挡住点击
+        const layer = document.getElementById('city-layer');
+        layer.style.opacity = '0';
+        layer.style.pointerEvents = 'none'; // 让鼠标/手指穿透
+        
+        document.getElementById('app-frame').style.opacity = '1';
+        document.getElementById('music-toggle').style.display = 'flex';
+        
+        playBGM('calm');
+        initSidebar();
+        loadChapter(0);
+    }
+
+    function playBGM(type) {
+        bgm.src = music[type];
+        bgm.loop = true;
+        bgm.volume = 0.5;
+        bgm.play().catch(e => console.log("Autoplay blocked"));
+    }
+
+    function toggleMusic() {
+        if(bgm.paused) { bgm.play(); document.getElementById('music-toggle').style.opacity=1; }
+        else { bgm.pause(); document.getElementById('music-toggle').style.opacity=0.5; }
+    }
+
+    function initSidebar() {
+        const c = document.getElementById('sidebar-list');
+        c.innerHTML = "";
+        chapters.forEach((item, i) => {
+            const div = document.createElement('div');
+            div.className = 'chapter-nav';
+            div.innerText = item.t;
+            div.id = `nav-${i}`;
+            c.appendChild(div);
+        });
+    }
+
+    function openDrawer(id) {
+        document.getElementById(id).classList.add('open');
+        document.getElementById('backdrop').classList.add('active');
+    }
+    function closeDrawers() {
+        document.querySelectorAll('.drawer').forEach(d => d.classList.remove('open'));
+        document.getElementById('backdrop').classList.remove('active');
+    }
+
+    function loadChapter(idx) {
+        if(idx === 99) { showEnding(); return; }
+        closeDrawers();
+
+        const data = chapters[idx];
+        document.getElementById('bg-layer').style.backgroundImage = `url('${data.bg}')`;
+        document.querySelectorAll('.chapter-nav').forEach(e => e.classList.remove('active'));
+        document.getElementById(`nav-${idx}`).classList.add('active');
+        
+        if(idx > 0 && data.mood !== chapters[idx-1].mood) playBGM(data.mood);
+
+        const stage = document.getElementById('content-stage');
+        let html = `
+            <div class="page-content">
+                <div style="color:#d4af37; font-size:12px; margin-bottom:10px;">${data.y} · ${currentCity}</div>
+                <div class="chapter-title">${data.t.split('：')[1]}</div>
+                <div class="story-text">${data.txt}</div>
+                <div class="choices-box">`;
+        
+        data.opts.forEach((o, i) => {
+            html += `
+                <div class="choice-card" onclick="makeChoice('${o.target}', ${o.val}, ${o.next})">
+                    <span class="target-tag">${o.tag}</span>
+                    <span class="choice-text">${o.t}</span>
+                </div>`;
+        });
+        
+        html += `</div></div>`;
+        stage.innerHTML = html;
+        stage.scrollTop = 0;
+    }
+
+    // 必须要将函数挂载到 window 上，HTML中的 onclick 才能找到它
+    window.startGame = startGame;
+    window.toggleMusic = toggleMusic;
+    window.openDrawer = openDrawer;
+    window.closeDrawers = closeDrawers;
+    window.makeChoice = function(target, val, next) {
+        if(target !== 'none') {
+            aff[target] += val;
+            updateHUD();
+        }
+        document.getElementById('content-stage').innerHTML = ''; // 清空以产生闪烁感
+        setTimeout(() => loadChapter(next), 50);
+    };
+    window.flipCard = function() {
+        document.getElementById('card-inner').classList.add('flipped');
+        document.getElementById('result-panel').style.opacity = 1;
+    }
+
+    function updateHUD() {
+        ['jiang','lin','tian','huang'].forEach(k => {
+            document.getElementById(`bar-${k}`).style.width = Math.min(100, aff[k]) + '%';
+            document.getElementById(`val-${k}`).innerText = aff[k];
+        });
+    }
+
+    function showEnding() {
+        const app = document.getElementById('app-frame');
+        const tarot = document.getElementById('tarot-screen');
+        app.style.display = 'none';
+        tarot.style.display = 'flex';
+        playBGM('romance');
+
+        let max = 0, winner = 'solo';
+        for(let k in aff) { if(aff[k] > max) { max = aff[k]; winner = k; } }
+        if(max < 40) winner = 'solo';
+
+        const res = endings[winner];
+        document.getElementById('card-icon').innerText = res.icon;
+        document.getElementById('card-name').innerText = res.name;
+        document.getElementById('card-sub').innerText = res.sub;
+        document.getElementById('end-role').innerText = `FATE: ${res.sub}`;
+        document.getElementById('res-quote').innerText = res.quote;
+    }
+
+</script>
+</body>
+</html>
